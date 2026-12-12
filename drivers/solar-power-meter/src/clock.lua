@@ -6,6 +6,7 @@ local capabilities = require "st.capabilities"
 local cosock = require "cosock"
 local log = require "log"
 local http = cosock.asyncify "socket.http"
+local ha = require "ha"
 local ltn12 = require "ltn12"
 
 http.TIMEOUT = 3
@@ -42,6 +43,10 @@ local COLOR_STEPS = {
 local COLOR_MAX = "#FF0000"        -- 3000W 초과: 빨강
 local RATED_WATTS = 3200           -- 막대가 가득 차는 출력. 넘어가면 100%로 고정
 local PUSH_INTERVAL_SECONDS = 15
+
+-- 시계에는 태양광 발전기 값만 보낸다 (같은 모델인 전체 전기 모니터, 전기차 충전기는 HA로만 보낸다)
+local SOLAR_LABEL = "태양광 발전기"
+local SOLAR_DEVICE_ID = "39007be1-bf1e-40b2-9f34-9c9d318a6ce9"
 
 local TIMER_FIELD = "solar_clock_timer"
 local COUNT_FIELD = "solar_clock_count"
@@ -116,6 +121,17 @@ local function push_current_power(device)
   end
 end
 
+function clock.is_solar(device)
+  return device.id == SOLAR_DEVICE_ID or device.label == SOLAR_LABEL
+end
+
+-- 15초마다: 태양광이면 시계로, 모든 기기는 HA로
+local function tick(device)
+  if clock.is_solar(device) then push_current_power(device) end
+  local ok, err = pcall(ha.push, device)
+  if not ok then log.warn("HA 전송 오류: " .. tostring(err)) end
+end
+
 -- 드라이버가 다시 시작되어도 타이머가 겹치지 않게 기존 것을 먼저 없앤다.
 function clock.stop(device)
   local timer = device:get_field(TIMER_FIELD)
@@ -127,10 +143,11 @@ end
 
 function clock.start(device)
   clock.stop(device)
-  log.info(string.format("시계 전송 시작: %s (%d초 간격)", CLOCK_IP, PUSH_INTERVAL_SECONDS))
+  log.info(string.format("전송 시작: %s, 시계 %s, HA %s (%d초 간격)", tostring(device.label),
+    clock.is_solar(device) and CLOCK_IP or "보내지 않음", ha.URL and "보냄" or "설정 없음", PUSH_INTERVAL_SECONDS))
   local timer = device.thread:call_on_schedule(
     PUSH_INTERVAL_SECONDS,
-    function() push_current_power(device) end,
+    function() tick(device) end,
     "solar_clock_push"
   )
   device:set_field(TIMER_FIELD, timer, {persist = false})
