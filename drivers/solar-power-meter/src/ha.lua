@@ -1,6 +1,7 @@
 -- Home Assistant(맥미니)로 전력값을 보낸다. 집 안 HTTP라 SmartThings 클라우드 API(유료)를 쓰지 않는다.
 -- 시하스 PMM-300Z2 모든 기기(전체 전기 모니터, 태양광 발전기, 전기차 충전기)에서 15초마다 clock 타이머가 부른다.
--- 보내는 값: {"name": 기기 이름, "id": 기기 ID, "power": W, "energy": 누적 kWh, "monthly": 월 누적 kWh}
+-- 보내는 값: {"name": 기기 이름, "id": 기기 ID, "power": W, "energy": 소비 누적 kWh, "monthly": 월 누적 kWh,
+--             "produced": 생산(역방향) 누적 kWh, "ct": CT 방향, "fw": 펌웨어}  (없는 값은 null)
 -- HA 쪽은 name 으로 기기를 구분한다 (맥미니 HA config/packages/sihas.yaml).
 -- 주소(웹훅 ID 포함)는 커밋하지 않는 ha_config.lua 에 둔다. 파일이 없으면 보내지 않는다.
 
@@ -38,9 +39,10 @@ local function str(s)
 end
 
 -- 순수 함수: 본문 JSON (tests/test_ha.lua 에서 시험)
-function ha.build_body(name, id, power, energy, monthly)
-  return string.format('{"name":"%s","id":"%s","power":%s,"energy":%s,"monthly":%s}',
-    str(name), str(id), num(power), num(energy), num(monthly))
+function ha.build_body(name, id, power, energy, monthly, produced, ct, fw)
+  return string.format('{"name":"%s","id":"%s","power":%s,"energy":%s,"monthly":%s,"produced":%s,"ct":%s,"fw":%s}',
+    str(name), str(id), num(power), num(energy), num(monthly), num(produced),
+    ct == nil and "null" or ('"' .. str(ct) .. '"'), num(fw))
 end
 
 local function latest(device, component, cap, attr)
@@ -55,7 +57,8 @@ function ha.push(device)
   if type(power) ~= "number" then return end
   local energy = latest(device, "main", capabilities.energyMeter, capabilities.energyMeter.energy.NAME)
   local monthly = latest(device, "monthly", capabilities.energyMeter, capabilities.energyMeter.energy.NAME)
-  local body = ha.build_body(device.label, device.id, power, energy, monthly)
+  local body = ha.build_body(device.label, device.id, power, energy, monthly,
+    device:get_field("produced_kwh"), device:get_field("ct_direction"), device:get_field("app_version"))
   local response = {}
   local ok, code = http.request({
     url = ha.URL,

@@ -22,6 +22,16 @@ v3.PROFILE = "sihas-solar-monthly-v2"
 local FREQUENCY_CAPABILITY = "afterguide46998.frequencyMeasurement"
 local POWER_FACTOR_CAPABILITY = "afterguide46998.powerfactorMeasurement"
 
+-- Zigbee2MQTT(zigbee-herdsman-converters shinasystem.ts, 2026-12 확인)에서 가져온 번호.
+-- 펌웨어(ApplicationVersion) 8 이상의 PMM-300Z2만 지원한다.
+--   생산(역방향) 누적: SimpleMetering 0x0001 CurrentSummationReceived. 기기가 보고하지 않아 읽어야 한다.
+--   CT 방향: SimpleMetering 0x9001, 0=Auto(모두 양수, 생산 누적 없음) 1=Manual(정방향) 2=Manual(역방향)
+local SM_SUMMATION_RECEIVED = 0x0001
+local SM_CT_DIRECTION = 0x9001
+local BASIC_CLUSTER = 0x0000
+local BASIC_APPLICATION_VERSION = 0x0001
+v3.CT_NAMES = {[0] = "Auto", [1] = "Manual(Forward)", [2] = "Manual(Reverse)"}
+
 local POLL_SECONDS = 120
 local TIMER_FIELD = "v3_info_timer"
 -- 프로필 이름마다 한 번씩만 기기를 옮긴다 (프로필 이름을 바꾸면 자동으로 다시 옮겨진다)
@@ -75,6 +85,27 @@ end
 function v3.temperature_handler(driver, device, value, zb_rx)
   if not supports(device, "temperatureMeasurement") then return end
   device:emit_event(capabilities.temperatureMeasurement.temperature({value = round1(value.value / 100), unit = "C"}))
+end
+
+-- 생산(역방향) 누적 kWh. 화면(프로필)에는 내지 않고 저장만 한다 (HA로 보낸다)
+function v3.produced_handler(driver, device, value, zb_rx)
+  local div = device:get_field(constants.SIMPLE_METERING_DIVISOR_KEY) or 1000
+  local kwh = value.value / div
+  if device:get_field("produced_kwh") == nil then
+    log.info(string.format("v3: 생산 누적 %.3f kWh", kwh))
+  end
+  device:set_field("produced_kwh", kwh, {persist = false})
+end
+
+function v3.ct_direction_handler(driver, device, value, zb_rx)
+  local v = value.value
+  device:set_field("ct_direction", v3.CT_NAMES[v] or tostring(v), {persist = false})
+  log.info("v3: CT 방향 " .. (v3.CT_NAMES[v] or tostring(v)))
+end
+
+function v3.app_version_handler(driver, device, value, zb_rx)
+  device:set_field("app_version", value.value, {persist = false})
+  log.info("v3: 펌웨어(ApplicationVersion) " .. tostring(value.value))
 end
 
 -- ---------- 월 누적 전력량 ----------
@@ -170,7 +201,13 @@ function v3.attr_handlers()
       [EM.attributes.ACCurrentMultiplier.ID] = store_field(EM_FIELDS.current_mult),
       [EM.attributes.ACCurrentDivisor.ID] = store_field(EM_FIELDS.current_div),
     },
-    [SM.ID] = {},
+    [SM.ID] = {
+      [SM_SUMMATION_RECEIVED] = v3.produced_handler,
+      [SM_CT_DIRECTION] = v3.ct_direction_handler,
+    },
+    [BASIC_CLUSTER] = {
+      [BASIC_APPLICATION_VERSION] = v3.app_version_handler,
+    },
     [TM.ID] = {
       [TM.attributes.MeasuredValue.ID] = v3.temperature_handler,
     },
@@ -184,8 +221,20 @@ local function read(device, cluster, attribute)
   if not ok then log.warn("v3: 읽기 실패 " .. attribute .. " " .. tostring(err)) end
 end
 
+-- 번호로 읽기 (제조사 속성 0x9001 등). 허브 라이브러리는 여기서만 불러온다 (로컬 시험에는 없음)
+local function read_raw(device, cluster_id, attr_id)
+  local ok, err = pcall(function()
+    local cluster_base = require "st.zigbee.cluster_base"
+    local data_types = require "st.zigbee.data_types"
+    device:send(cluster_base.read_attribute(device, data_types.ClusterId(cluster_id), data_types.AttributeId(attr_id)))
+  end)
+  if not ok then log.warn(string.format("v3: 읽기 실패 0x%04X/0x%04X %s", cluster_id, attr_id, tostring(err))) end
+end
+
 function v3.read_all(device, with_scales)
   if with_scales then
+    read_raw(device, BASIC_CLUSTER, BASIC_APPLICATION_VERSION)
+    read_raw(device, SM.ID, SM_CT_DIRECTION)
     for _, name in ipairs({"ACVoltageMultiplier", "ACVoltageDivisor", "ACCurrentMultiplier", "ACCurrentDivisor"}) do
       read(device, EM, name)
     end
@@ -196,6 +245,7 @@ function v3.read_all(device, with_scales)
   read(device, TM, "MeasuredValue")
   -- 누적량도 함께 읽어 월 누적이 바로 계산되게 한다 (보고를 기다리지 않도록)
   read(device, SM, "CurrentSummationDelivered")
+  read_raw(device, SM.ID, SM_SUMMATION_RECEIVED)
 end
 
 function v3.stop(device)
