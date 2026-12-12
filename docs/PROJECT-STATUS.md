@@ -13,8 +13,9 @@
 ```
 drivers/solar-power-meter/
   config.yml                  이름 'Solar Power Meter TC001', packageKey solar-power-meter-lan, permissions: zigbee + lan
-  fingerprints.yml            PMM-300Z2 -> sihas-solar-monthly-v2 (Z1, Z3는 공식 프로필 그대로)
-  profiles/sihas-solar-monthly-v2.yml   main + monthly 컴포넌트 (커스텀 기능 afterguide46998.* 포함)
+  fingerprints.yml            PMM-300Z2 -> sihas-meter-v3 (Z1, Z3는 공식 프로필 그대로)
+  profiles/sihas-meter-v3.yml           (사용 중) main(전력, 월 누적) / export(역송 월 누적) / temp / detail
+  profiles/sihas-solar-monthly-v2.yml   (이전) main + monthly 컴포넌트 (커스텀 기능 afterguide46998.* 포함)
   src/clock.lua               15초 타이머: 태양광이면 시계로 PUT (화면 본문: 구간별 색, 막대, W 글자 위치), 모든 기기는 ha.push
   src/ha.lua                  HA 웹훅 POST (본문 {name,id,power,energy,monthly})
   src/ha_config.lua           (커밋 안 함) { url = "http://192.168.0.10:8123/api/webhook/<id>" }

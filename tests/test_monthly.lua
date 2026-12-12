@@ -69,4 +69,24 @@ v3.show_stored_monthly(d4); eq("시작 시 저장값 표시", d4.out[1] and d4.o
 local d5 = device(); d5.persist = {monthly_key=202609, monthly_base=100, monthly_last=130.5}
 v3.show_stored_monthly(d5); eq("지난 달 값은 표시 안 함", #d5.out, 0)
 os.time = real_time
+-- 새 프로필 sihas-meter-v3: main(전력, 월 누적) / export(역송 월 누적) / temp / detail (2026-12-12)
+local function device_v3()
+  local d = device(); d.profile = {components = {main = "MAIN", export = "EXPORT", temp = "TEMP", detail = "DETAIL"}}
+  function d:emit_event(e) e.component = "MAIN"; self.out[#self.out+1] = e end
+  return d
+end
+local n1 = device_v3()
+v3.update_monthly(n1, 6494.0, at(2026,12,12,15,0,0));   eq("v3: 월 누적은 main", n1.out[#n1.out].component, "MAIN"); eq("  첫 값 0", n1.out[#n1.out].v, 0)
+v3.update_monthly(n1, 6496.5, at(2026,12,12,18,0,0));   eq("v3: 월 누적 증가", n1.out[#n1.out].v, 2.5); eq("  필드 monthly_kwh", n1.mem.monthly_kwh, 2.5)
+v3.update_monthly_export(n1, 2581.296, at(2026,12,12,15,0,0)); eq("v3: 역송 월 누적은 export", n1.out[#n1.out].component, "EXPORT"); eq("  첫 값 0", n1.out[#n1.out].v, 0)
+v3.update_monthly_export(n1, 2584.0, at(2026,12,12,16,0,0));   eq("v3: 역송 증가", n1.out[#n1.out].v, 2.704); eq("  필드", n1.mem.export_monthly_kwh, 2.704)
+v3.update_monthly_export(n1, 2584.0, at(2027,1,1,0,10,0));     eq("v3: 역송 달 바뀌면 0", n1.out[#n1.out].v, 0)
+eq("  소비와 저장 필드가 섞이지 않음", n1.persist.monthly_base, 6494.0); eq("  역송 base", n1.persist.export_monthly_base, 2584.0)
+-- 이전 프로필(monthly 컴포넌트): 역송은 화면에 내지 않고 필드만
+local o1 = device()
+v3.update_monthly_export(o1, 10, at(2026,12,12,15,0,0)); eq("이전 프로필: 역송 이벤트 없음", #o1.out, 0); eq("  필드는 저장", o1.mem.export_monthly_kwh, 0)
+-- emit_to: 컴포넌트가 없으면 main
+local o2 = device(); function o2:emit_event(e) e.component = "MAIN"; self.out[#self.out+1] = e end
+v3.emit_to(o2, "detail", {v = 1}); eq("emit_to: detail 없으면 main", o2.out[1].component, "MAIN")
+local n2 = device_v3(); v3.emit_to(n2, "detail", {v = 1}); eq("emit_to: detail 있으면 거기로", n2.out[1].component, "DETAIL")
 print(fails == 0 and "모두 통과" or (fails .. "개 실패"))

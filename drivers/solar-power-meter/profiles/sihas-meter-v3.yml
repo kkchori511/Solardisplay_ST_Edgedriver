@@ -1,0 +1,39 @@
+name: sihas-meter-v3
+components:
+- id: main
+  capabilities:
+  - id: powerMeter
+    version: 1
+  - id: energyMeter
+    version: 1
+  - id: powerConsumptionReport
+    version: 1
+  - id: firmwareUpdate
+    version: 1
+  - id: refresh
+    version: 1
+  categories:
+  - name: CurbPowerMeter
+- id: export
+  label: 역송 월 누적
+  capabilities:
+  - id: energyMeter
+    version: 1
+- id: temp
+  label: 온도
+  capabilities:
+  - id: temperatureMeasurement
+    version: 1
+- id: detail
+  label: 상세 정보
+  capabilities:
+  - id: energyMeter
+    version: 1
+  - id: voltageMeasurement
+    version: 1
+  - id: currentMeasurement
+    version: 1
+  - id: afterguide46998.frequencyMeasurement
+    version: 1
+  - id: afterguide46998.powerfactorMeasurement
+    version: 1

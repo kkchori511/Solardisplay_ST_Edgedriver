@@ -79,7 +79,9 @@ local function energy_meter_handler(driver, device, value, zb_rx)
     end
     device:set_field("LAST_SAVE_TICK", curr_save_tick, {persist = false})
   end
-  device:emit_event(capabilities.energyMeter.energy({value = raw_value_kilowatts, unit = "kWh"}))
+  -- 누적 전력량: 새 프로필은 '상세 정보'(detail), 이전 프로필은 main
+  device:set_field("total_kwh", raw_value_kilowatts, {persist = false})
+  v3_info.emit_to(device, "detail", capabilities.energyMeter.energy({value = raw_value_kilowatts, unit = "kWh"}))
   -- 월 누적 전력량 (이번 달 시작 시점의 누적값을 뺀 값)
   local ok, err = pcall(v3_info.update_monthly, device, raw_value_kilowatts)
   if not ok then log.warn("월 누적 계산 오류: " .. tostring(err)) end
